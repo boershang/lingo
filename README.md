@@ -1,4 +1,4 @@
-# Windows 轻量级划词翻译工具
+# 掠译（lingo）
 
 一款基于 **C++ / Win32 API** 开发的 Windows 桌面划词翻译工具。
 
