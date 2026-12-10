@@ -6,9 +6,37 @@ IDI_LINGO ICON "lingo.ico"
 
 LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
 
+IDD_DEEPSEEK_KEY DIALOGEX 0, 0, 255, 97
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "配置 DeepSeek API"
+FONT 9, "SimSun"
+BEGIN
+    LTEXT "输入 DeepSeek 开放平台的 API Key。保存后启用 DeepSeek 翻译。", -1, 12, 12, 231, 21
+    EDITTEXT IDC_DEEPSEEK_KEY, 12, 36, 231, 16, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT "密钥保存在 Windows 凭据管理器中。", -1, 12, 58, 231, 10
+    DEFPUSHBUTTON "保存", IDOK, 133, 75, 52, 14
+    PUSHBUTTON "取消", IDCANCEL, 191, 75, 52, 14
+END
+
+IDD_CUSTOM_API DIALOGEX 0, 0, 282, 150
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "配置第三方翻译 API"
+FONT 9, "SimSun"
+BEGIN
+    LTEXT "API 地址（HTTPS）", -1, 12, 13, 92, 10
+    EDITTEXT IDC_CUSTOM_API_URL, 12, 25, 258, 15, ES_AUTOHSCROLL
+    LTEXT "模型 ID", -1, 12, 46, 92, 10
+    EDITTEXT IDC_CUSTOM_API_MODEL, 12, 58, 258, 15, ES_AUTOHSCROLL
+    LTEXT "服务商 API Key", -1, 12, 79, 92, 10
+    EDITTEXT IDC_CUSTOM_API_KEY, 12, 91, 258, 15, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT "保存后，选中文字将交给该服务商翻译。", -1, 12, 114, 258, 10
+    DEFPUSHBUTTON "保存", IDOK, 160, 130, 52, 14
+    PUSHBUTTON "取消", IDCANCEL, 218, 130, 52, 14
+END
+
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,12,0,0
- PRODUCTVERSION 0,12,0,0
+ FILEVERSION 0,14,0,0
+ PRODUCTVERSION 0,14,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -17,11 +45,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", "掠译（lingo）"
-            VALUE "FileVersion", "0.12.0"
+            VALUE "FileVersion", "0.14.0"
             VALUE "InternalName", "Lingo"
             VALUE "OriginalFilename", "Lingo.exe"
             VALUE "ProductName", "掠译（lingo）"
-            VALUE "ProductVersion", "0.12.0"
+            VALUE "ProductVersion", "0.14.0"
         END
     END
     BLOCK "VarFileInfo"

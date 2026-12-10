@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Translator.h"
+
 #include <windows.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
@@ -13,6 +15,7 @@ struct SelectionRequest {
     bool online = false;
     bool pdfClipboard = false;
     bool manualClipboard = false;
+    ApiProvider provider = ApiProvider::MyMemory;
 };
 
 bool IsChromiumWindow(HWND window);

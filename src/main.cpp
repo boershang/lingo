@@ -5,11 +5,13 @@
 #include "TranslationCache.h"
 #include "PopupStyle.h"
 #include "resource.h"
+#include "ApiCredentials.h"
 
 #include <shellapi.h>
 #include <roapi.h>
 #include <algorithm>
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -32,6 +34,11 @@ constexpr UINT ExitId = 103;
 constexpr UINT OnlineId = 104;
 constexpr UINT PdfClipboardId = 105;
 constexpr UINT ReadClipboardId = 106;
+constexpr UINT DeepSeekId = 107;
+constexpr UINT DeepSeekKeyId = 108;
+constexpr UINT MyMemoryId = 109;
+constexpr UINT CustomApiId = 110;
+constexpr UINT CustomApiKeyId = 111;
 constexpr wchar_t WindowClass[] = L"MouseTranslator.Popup";
 constexpr wchar_t SettingsKey[] = L"Software\\MouseTranslator";
 constexpr wchar_t AppName[] = L"掠译（lingo）";
@@ -55,12 +62,123 @@ HICON LoadSmallAppIcon(HINSTANCE instance)
         IMAGE_ICON, width, height, LR_SHARED));
 }
 
+INT_PTR CALLBACK DeepSeekKeyDialog(HWND dialog, UINT message, WPARAM command, LPARAM)
+{
+    if (message == WM_INITDIALOG) {
+        SendDlgItemMessageW(dialog, IDC_DEEPSEEK_KEY, EM_SETLIMITTEXT, MaxDeepSeekKey + 1, 0);
+        return TRUE;
+    }
+    if (message != WM_COMMAND) return FALSE;
+    if (LOWORD(command) == IDCANCEL) {
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
+    if (LOWORD(command) != IDOK) return FALSE;
+
+    std::array<wchar_t, MaxDeepSeekKey + 2> key{};
+    const UINT length = GetDlgItemTextW(dialog, IDC_DEEPSEEK_KEY, key.data(),
+                                       static_cast<int>(key.size()));
+    const bool valid = ValidApiKey(key.data(), length);
+    BOOL saved = FALSE;
+    if (valid) {
+        CREDENTIALW credential{};
+        credential.Type = CRED_TYPE_GENERIC;
+        credential.TargetName = const_cast<wchar_t*>(DeepSeekCredential);
+        credential.CredentialBlobSize = length * sizeof(wchar_t);
+        credential.CredentialBlob = reinterpret_cast<LPBYTE>(key.data());
+        credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        saved = CredWriteW(&credential, 0);
+    }
+    SecureZeroMemory(key.data(), sizeof(key));
+    if (saved) {
+        SetDlgItemTextW(dialog, IDC_DEEPSEEK_KEY, L"");
+        EndDialog(dialog, IDOK);
+    } else {
+        MessageBoxW(dialog, valid ? L"无法保存密钥，请检查 Windows 凭据管理器。" :
+            L"请输入有效的 API Key，避免包含空格或换行。", AppName, MB_OK | MB_ICONWARNING);
+        SetFocus(GetDlgItem(dialog, IDC_DEEPSEEK_KEY));
+    }
+    return TRUE;
+}
+
+INT_PTR CALLBACK CustomApiDialog(HWND dialog, UINT message, WPARAM command, LPARAM)
+{
+    if (message == WM_INITDIALOG) {
+        for (const int field : {IDC_CUSTOM_API_URL, IDC_CUSTOM_API_MODEL}) {
+            SendDlgItemMessageW(dialog, field, EM_SETLIMITTEXT, MaxApiSetting + 1, 0);
+        }
+        SendDlgItemMessageW(dialog, IDC_CUSTOM_API_KEY, EM_SETLIMITTEXT, MaxDeepSeekKey + 1, 0);
+        PCREDENTIALW credential = nullptr;
+        if (CredReadW(CustomApiCredential, CRED_TYPE_GENERIC, 0, &credential)) {
+            if (credential->Comment) SetDlgItemTextW(dialog, IDC_CUSTOM_API_URL, credential->Comment);
+            if (credential->UserName) SetDlgItemTextW(dialog, IDC_CUSTOM_API_MODEL, credential->UserName);
+            if (credential->CredentialBlob) {
+                SecureZeroMemory(credential->CredentialBlob, credential->CredentialBlobSize);
+            }
+            CredFree(credential);
+        }
+        return TRUE;
+    }
+    if (message != WM_COMMAND) return FALSE;
+    if (LOWORD(command) == IDCANCEL) {
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
+    if (LOWORD(command) != IDOK) return FALSE;
+
+    std::array<wchar_t, MaxApiSetting + 2> url{}, model{};
+    std::array<wchar_t, MaxDeepSeekKey + 2> key{};
+    GetDlgItemTextW(dialog, IDC_CUSTOM_API_URL, url.data(), static_cast<int>(url.size()));
+    GetDlgItemTextW(dialog, IDC_CUSTOM_API_MODEL, model.data(), static_cast<int>(model.size()));
+    const UINT length = GetDlgItemTextW(dialog, IDC_CUSTOM_API_KEY, key.data(), static_cast<int>(key.size()));
+    const wchar_t* issue = nullptr;
+    int field = IDC_CUSTOM_API_KEY;
+    if (!ParseCustomApiEndpoint(url.data())) {
+        issue = L"请输入有效的 HTTPS 接口地址，地址中不能有账号、查询参数或空格。";
+        field = IDC_CUSTOM_API_URL;
+    } else if (!ValidApiModel(model.data())) {
+        issue = L"请填写服务商提供的模型 ID。";
+        field = IDC_CUSTOM_API_MODEL;
+    } else if (!ValidApiKey(key.data(), length)) {
+        issue = L"请输入服务商的 API Key，避免包含空格或换行。";
+    } else {
+        CREDENTIALW credential{};
+        credential.Type = CRED_TYPE_GENERIC;
+        credential.TargetName = const_cast<wchar_t*>(CustomApiCredential);
+        credential.Comment = url.data();
+        credential.UserName = model.data();
+        credential.CredentialBlobSize = length * sizeof(wchar_t);
+        credential.CredentialBlob = reinterpret_cast<LPBYTE>(key.data());
+        credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        if (!CredWriteW(&credential, 0)) issue = L"无法保存配置，请检查 Windows 凭据管理器。";
+    }
+    SecureZeroMemory(key.data(), sizeof(key));
+    if (!issue) {
+        SetDlgItemTextW(dialog, IDC_CUSTOM_API_KEY, L"");
+        EndDialog(dialog, IDOK);
+    } else {
+        MessageBoxW(dialog, issue, AppName, MB_OK | MB_ICONWARNING);
+        SetFocus(GetDlgItem(dialog, field));
+    }
+    return TRUE;
+}
+
+const wchar_t* ApiProviderName(ApiProvider provider)
+{
+    switch (provider) {
+    case ApiProvider::DeepSeek: return L"DeepSeek 官方";
+    case ApiProvider::Custom: return L"第三方接口";
+    default: return L"MyMemory";
+    }
+}
+
 class App {
 public:
     int Run(HINSTANCE instance)
     {
         instance_ = instance;
         online_ = ReadPreference(L"OnlineTranslation");
+        provider_ = ReadApiProvider();
         pdfClipboard_ = ReadPreference(L"PdfClipboard");
         taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
         WNDCLASSEXW windowClass{};
@@ -115,6 +233,7 @@ private:
     NOTIFYICONDATAW tray_{};
     UINT taskbarCreated_ = 0;
     bool enabled_ = true, pressed_ = false, dragged_ = false, online_ = true, pdfClipboard_ = true;
+    ApiProvider provider_ = ApiProvider::MyMemory;
     POINT start_{};
     int dragX_ = 4, dragY_ = 4;
     std::atomic<UINT_PTR> generation_{0};
@@ -161,22 +280,27 @@ private:
 
     void UpdateTip()
     {
-        const wchar_t* status = enabled_ ? (online_ ? L"联网" : L"离线") : L"已暂停";
+        const wchar_t* status = enabled_ ? (online_ ? ApiProviderName(provider_) : L"离线") : L"已暂停";
         swprintf_s(tray_.szTip, L"%ls · %ls", AppName, status);
     }
 
-    void SetOnline(bool enabled)
+    void ResetTranslationState()
     {
-        online_ = enabled;
         ++generation_;
         CancelScheduled();
-        if (!enabled) {
+        {
             std::lock_guard lock(mutex_);
             ++networkEpoch_;
             cache_.Clear();
         }
         networkAvailable_.notify_one();
         ShowWindow(window_, SW_HIDE);
+    }
+
+    void SetOnline(bool enabled)
+    {
+        online_ = enabled;
+        ResetTranslationState();
         const DWORD preference = enabled ? 1 : 0;
         RegSetKeyValueW(HKEY_CURRENT_USER, SettingsKey, L"OnlineTranslation",
             REG_DWORD, &preference, sizeof(preference));
@@ -184,12 +308,32 @@ private:
         Shell_NotifyIconW(NIM_MODIFY, &tray_);
     }
 
-    static bool ReadPreference(const wchar_t* name)
+    void SetApiProvider(ApiProvider provider)
+    {
+        provider_ = provider;
+        const DWORD preference = static_cast<DWORD>(provider);
+        RegSetKeyValueW(HKEY_CURRENT_USER, SettingsKey, L"ApiProvider",
+            REG_DWORD, &preference, sizeof(preference));
+        SetOnline(true);
+    }
+
+    static bool ReadPreference(const wchar_t* name, bool defaultValue = true)
     {
         DWORD value = 0, size = sizeof(value);
         const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, SettingsKey, name,
             RRF_RT_REG_DWORD, nullptr, &value, &size);
-        return status != ERROR_SUCCESS || value != 0;
+        return status == ERROR_SUCCESS ? value != 0 : defaultValue;
+    }
+
+    static ApiProvider ReadApiProvider()
+    {
+        DWORD value = 0, size = sizeof(value);
+        if (RegGetValueW(HKEY_CURRENT_USER, SettingsKey, L"ApiProvider", RRF_RT_REG_DWORD,
+                        nullptr, &value, &size) != ERROR_SUCCESS) {
+            return ReadPreference(L"UseDeepSeek", false) ? ApiProvider::DeepSeek : ApiProvider::MyMemory;
+        }
+        return value <= static_cast<DWORD>(ApiProvider::Custom) ?
+            static_cast<ApiProvider>(value) : ApiProvider::MyMemory;
     }
 
     void ShowTrayMenu()
@@ -197,8 +341,23 @@ private:
         HMENU menu = CreatePopupMenu();
         if (!menu) return;
         AppendMenuW(menu, MF_STRING, PauseId, enabled_ ? L"暂停划词" : L"恢复划词");
+        std::wstring onlineLabel = L"在线翻译（";
+        onlineLabel += ApiProviderName(provider_);
+        onlineLabel += L"）";
         AppendMenuW(menu, MF_STRING | (online_ ? MF_CHECKED : MF_UNCHECKED),
-                    OnlineId, L"在线翻译（MyMemory）");
+                    OnlineId, onlineLabel.c_str());
+        if (const HMENU providers = CreatePopupMenu()) {
+            AppendMenuW(providers, MF_STRING, MyMemoryId, L"MyMemory");
+            AppendMenuW(providers, MF_STRING, DeepSeekId, L"DeepSeek 官方");
+            AppendMenuW(providers, MF_STRING, CustomApiId, L"第三方接口");
+            CheckMenuRadioItem(providers, 0, 2, static_cast<UINT>(provider_), MF_BYPOSITION);
+            AppendMenuW(providers, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(providers, MF_STRING, DeepSeekKeyId, L"配置 DeepSeek 官方 Key…");
+            AppendMenuW(providers, MF_STRING, CustomApiKeyId, L"配置第三方接口…");
+            if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(providers), L"翻译服务")) {
+                DestroyMenu(providers);
+            }
+        }
         AppendMenuW(menu, MF_STRING | (pdfClipboard_ ? MF_CHECKED : MF_UNCHECKED),
                     PdfClipboardId, L"Zotero / PDF 兼容取词");
         AppendMenuW(menu, MF_STRING | (enabled_ ? MF_ENABLED : MF_GRAYED),
@@ -216,12 +375,27 @@ private:
             CancelScheduled();
             {
                 std::lock_guard lock(mutex_);
-                pending_ = SelectionRequest{nullptr, point, point, generation, online_, false, true};
+                pending_ = SelectionRequest{nullptr, point, point, generation, online_, false, true, provider_};
             }
             available_.notify_one();
         }
         if (command == ExitId) DestroyWindow(window_);
         if (command == OnlineId) SetOnline(!online_);
+        if (command == MyMemoryId) SetApiProvider(ApiProvider::MyMemory);
+        if (command == DeepSeekKeyId || (command == DeepSeekId && !KeyExists(DeepSeekCredential))) {
+            ShowWindow(window_, SW_HIDE);
+            if (DialogBoxParamW(instance_, MAKEINTRESOURCEW(IDD_DEEPSEEK_KEY), nullptr,
+                                DeepSeekKeyDialog, 0) == IDOK) SetApiProvider(ApiProvider::DeepSeek);
+        } else if (command == DeepSeekId) {
+            SetApiProvider(ApiProvider::DeepSeek);
+        }
+        if (command == CustomApiKeyId || (command == CustomApiId && !KeyExists(CustomApiCredential))) {
+            ShowWindow(window_, SW_HIDE);
+            if (DialogBoxParamW(instance_, MAKEINTRESOURCEW(IDD_CUSTOM_API), nullptr,
+                                CustomApiDialog, 0) == IDOK) SetApiProvider(ApiProvider::Custom);
+        } else if (command == CustomApiId) {
+            SetApiProvider(ApiProvider::Custom);
+        }
         if (command == PdfClipboardId) {
             pdfClipboard_ = !pdfClipboard_;
             ++generation_;
@@ -239,6 +413,17 @@ private:
             UpdateTip();
             Shell_NotifyIconW(NIM_MODIFY, &tray_);
         }
+    }
+
+    static bool KeyExists(const wchar_t* target)
+    {
+        PCREDENTIALW credential = nullptr;
+        if (!CredReadW(target, CRED_TYPE_GENERIC, 0, &credential)) return false;
+        if (credential->CredentialBlob) {
+            SecureZeroMemory(credential->CredentialBlob, credential->CredentialBlobSize);
+        }
+        CredFree(credential);
+        return true;
     }
 
     bool StartHook()
@@ -274,7 +459,8 @@ private:
             break;
         case WM_LBUTTONUP:
             if (pressed_ && dragged_) {
-                released_ = {GetForegroundWindow(), start_, point, generation_, online_, pdfClipboard_};
+                released_ = {GetForegroundWindow(), start_, point, generation_, online_, pdfClipboard_,
+                             false, provider_};
                 PostMessageW(window_, MouseReleased, generation_, 0);
             }
             pressed_ = false;
@@ -432,12 +618,18 @@ private:
                 cached = cache_.Find(job.source);
             }
             if (!IsCurrent(job.request)) continue;
-            auto result = cached ? std::move(*cached) : TranslateSelection(job.source,
-                [&](std::wstring_view segment) -> Translation {
-                    if (!IsCurrent(job.request)) return {};
-                    if (!initialized) return {L"无法启动在线翻译。", false};
-                    return translator.Translate(segment);
+            Translation result;
+            if (cached) {
+                result = std::move(*cached);
+            } else if (!initialized) {
+                result = {L"无法启动在线翻译。", false};
+            } else if (job.request.provider != ApiProvider::MyMemory) {
+                result = translator.Translate(job.source, job.request.provider);
+            } else {
+                result = TranslateSelection(job.source, [&](std::wstring_view segment) -> Translation {
+                    return IsCurrent(job.request) ? translator.Translate(segment) : Translation{};
                 });
+            }
             if (result.text.empty()) continue;
             {
                 std::lock_guard lock(mutex_);

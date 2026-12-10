@@ -7,6 +7,8 @@
 inline constexpr int MaxSelectionLength = 2000;
 inline constexpr int MaxOnlineSegmentBytes = 500;
 
+enum class ApiProvider { MyMemory, DeepSeek, Custom };
+
 struct Translation {
     std::wstring text;
     bool copyable = false;

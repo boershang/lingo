@@ -7,7 +7,7 @@
 
 class OnlineTranslator {
 public:
-    Translation Translate(std::wstring_view text);
+    Translation Translate(std::wstring_view text, ApiProvider provider = ApiProvider::MyMemory);
     void Reset();
 
 private:
@@ -17,4 +17,7 @@ private:
     using HttpHandle = std::unique_ptr<void, CloseHandle>;
     HttpHandle session_;
     HttpHandle connection_;
+    ApiProvider connectedProvider_ = ApiProvider::MyMemory;
+    std::wstring connectedHost_;
+    INTERNET_PORT connectedPort_ = 0;
 };
