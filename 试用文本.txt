@@ -1,0 +1,4 @@
+hello world
+degrees of freedom
+The parallel mechanism has three degrees of freedom.
+The bearing supports the shaft.

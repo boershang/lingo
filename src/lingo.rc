@@ -1,0 +1,31 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "resource.h"
+
+IDI_LINGO ICON "lingo.ico"
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,12,0,0
+ PRODUCTVERSION 0,12,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "FileDescription", "掠译（lingo）"
+            VALUE "FileVersion", "0.12.0"
+            VALUE "InternalName", "Lingo"
+            VALUE "OriginalFilename", "Lingo.exe"
+            VALUE "ProductName", "掠译（lingo）"
+            VALUE "ProductVersion", "0.12.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END
